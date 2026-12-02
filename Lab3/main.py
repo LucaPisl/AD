@@ -91,4 +91,32 @@ plot_maps(loda_models, X, X_test, "Ex 2 - LODA with different bins, 2D")
 # histograms and get a small score, even (-500, -500). More bins only make the
 # stripes thinner.
 
+
+# Ex 2 - 3D
+X, _ = make_blobs(n_samples=[500, 500], centers=[(0, 10, 0), (10, 0, 10)],
+                  cluster_std=1, random_state=42)
+X_test = np.random.uniform(-10, 20, (1000, 3))
+
+models = {
+    "IForest": IForest(contamination=0.02),
+    "DIF": DIF(contamination=0.02),
+    "LODA": LODA(contamination=0.02),
+}
+plot_maps(models, X, X_test, "Ex 2 - score maps, 3D")
+
+dif_models = {
+    "DIF " + str(neurons): DIF(contamination=0.02, hidden_neurons=neurons)
+    for neurons in [[8], [32, 16], [256, 128]]
+}
+plot_maps(dif_models, X, X_test, "Ex 2 - DIF with different hidden layers, 3D")
+
+loda_models = {
+    "LODA " + str(n_bins) + " bins": LODA(contamination=0.02, n_bins=n_bins)
+    for n_bins in [5, 20, 100]
+}
+plot_maps(loda_models, X, X_test, "Ex 2 - LODA with different bins, 3D")
+
+# Same as in 2D, but harder to see. In 3D the LODA projections still have only
+# one non zero value, so it is still made from the 3 axes.
+
 plt.show()
