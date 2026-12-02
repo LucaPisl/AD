@@ -3,6 +3,7 @@ import matplotlib.pyplot as plt
 from pyod.utils.data import generate_data
 from pyod.models.ocsvm import OCSVM
 from pyod.models.deep_svdd import DeepSVDD
+from pyod.utils.utility import standardizer
 from scipy.io import loadmat
 from sklearn.metrics import balanced_accuracy_score, roc_auc_score
 from sklearn.model_selection import GridSearchCV, train_test_split
@@ -93,5 +94,36 @@ print("Test BA:", round(balanced_accuracy_score(y_test_sk, test_prediction), 4))
 
 # Best is rbf with a small gamma and nu = 0.2. The test BA (0.856) is a bit
 # lower than the CV one (0.879), so there is a little overfit on the grid.
+
+
+# Ex 3
+data = loadmat("shuttle.mat")
+X = data["X"]
+y = data["y"].ravel()
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.5, random_state=42)
+X_train, X_test = standardizer(X_train, X_test)
+contamination = np.mean(y_train)
+
+models = {
+    "OCSVM": OCSVM(kernel="rbf", contamination=contamination),
+    "DeepSVDD [32, 16]": DeepSVDD(n_features=X.shape[1], hidden_neurons=[32, 16],
+                                  contamination=contamination, verbose=0, random_state=42),
+    "DeepSVDD [64, 32]": DeepSVDD(n_features=X.shape[1], hidden_neurons=[64, 32],
+                                  contamination=contamination, verbose=0, random_state=42),
+    "DeepSVDD [128, 64, 32]": DeepSVDD(n_features=X.shape[1], hidden_neurons=[128, 64, 32],
+                                       contamination=contamination, verbose=0, random_state=42),
+}
+
+print("\nEx 3")
+for name, model in models.items():
+    model.fit(X_train)
+    test_prediction = model.predict(X_test)
+    test_scores = model.decision_function(X_test)
+    print(name, "- BA:", round(balanced_accuracy_score(y_test, test_prediction), 4),
+          "ROC AUC:", round(roc_auc_score(y_test, test_scores), 4))
+
+# OCSVM is very good on shuttle (BA 0.977, AUC 0.992) but it is slow, the fit
+# took most of the 14 minutes. DeepSVDD is close to random (BA ~0.5, AUC 0.35 -
+# 0.60) for all 3 architectures, and a bigger network doesn't help.
 
 plt.show()
