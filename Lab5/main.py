@@ -1,5 +1,11 @@
 import numpy as np
 import matplotlib.pyplot as plt
+from scipy.io import loadmat
+from sklearn.metrics import balanced_accuracy_score
+from sklearn.model_selection import train_test_split
+from pyod.models.pca import PCA
+from pyod.models.kpca import KPCA
+from pyod.utils.utility import standardizer
 
 
 # Ex 1
@@ -66,5 +72,32 @@ plot_labels((distance > threshold).astype(int), "Ex 1 - normalized distance on a
 # data, on the 2nd they are far on the other direction. With the normalized
 # distance we get the points that are far in general, and because of the
 # division the small components count as much as the big ones.
+
+
+# Ex 2
+data = loadmat("shuttle.mat")
+X = data["X"]
+y = data["y"].ravel()
+# the text says 60% of the data, I took it as the test size
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.6, random_state=42)
+X_train, X_test = standardizer(X_train, X_test)
+contamination = np.mean(y_train)
+
+model = PCA(contamination=contamination)
+model.fit(X_train)
+
+variances = model.explained_variance_
+plt.figure()
+plt.bar(range(1, len(variances) + 1), variances, label="individual variance")
+plt.step(range(1, len(variances) + 1), np.cumsum(variances), where="mid",
+         label="cumulative variance")
+plt.xlabel("principal component")
+plt.ylabel("explained variance")
+plt.legend()
+plt.title("Ex 2 - PCA explained variance on shuttle")
+
+print("\nEx 2 - PCA")
+print("Train BA:", round(balanced_accuracy_score(y_train, model.labels_), 4))
+print("Test BA:", round(balanced_accuracy_score(y_test, model.predict(X_test)), 4))
 
 plt.show()
