@@ -70,4 +70,25 @@ plot_maps(models, X, X_test, "Ex 2 - score maps, 2D")
 # bands that follow the clusters (artifacts). DIF uses random neural network
 # projections, so the regions are smooth and not parallel with the axes.
 
+# different number of neurons for DIF and different number of bins for LODA
+dif_models = {
+    "DIF " + str(neurons): DIF(contamination=0.02, hidden_neurons=neurons)
+    for neurons in [[8], [32, 16], [256, 128]]
+}
+plot_maps(dif_models, X, X_test, "Ex 2 - DIF with different hidden layers, 2D")
+
+loda_models = {
+    "LODA " + str(n_bins) + " bins": LODA(contamination=0.02, n_bins=n_bins)
+    for n_bins in [5, 20, 100]
+}
+plot_maps(loda_models, X, X_test, "Ex 2 - LODA with different bins, 2D")
+
+# The number of neurons doesn't change DIF much, the maps are all smooth and
+# tilted. LODA looks strange because in 2D the projections of pyod have only one
+# non zero value, so they are just the x and y axes. The score is made from 2
+# histograms, so we get stripes, and the gap between the clusters (around 5, 5)
+# is the most anomalous part. Points far away fall in the last bin of the
+# histograms and get a small score, even (-500, -500). More bins only make the
+# stripes thinner.
+
 plt.show()
