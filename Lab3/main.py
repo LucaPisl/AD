@@ -1,9 +1,15 @@
 import numpy as np
 import matplotlib.pyplot as plt
+import torch
+from joblib import Parallel, delayed
+from scipy.io import loadmat
 from sklearn.datasets import make_blobs
+from sklearn.metrics import balanced_accuracy_score, roc_auc_score
+from sklearn.model_selection import train_test_split
 from pyod.models.iforest import IForest
 from pyod.models.dif import DIF
 from pyod.models.loda import LODA
+from pyod.utils.utility import standardizer
 
 
 # Ex 1
@@ -118,5 +124,44 @@ plot_maps(loda_models, X, X_test, "Ex 2 - LODA with different bins, 3D")
 
 # Same as in 2D, but harder to see. In 3D the LODA projections still have only
 # one non zero value, so it is still made from the 3 axes.
+
+
+# Ex 3
+data = loadmat("shuttle.mat")
+X = data["X"]
+y = data["y"].ravel()
+
+
+def run_split(seed):
+    # DIF is the slow one, so each split runs in its own process
+    torch.set_num_threads(2)
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.4, random_state=seed)
+    X_train, X_test = standardizer(X_train, X_test)
+    contamination = np.mean(y_train)
+
+    models = {
+        "IForest": IForest(contamination=contamination, n_jobs=2),
+        "LODA": LODA(contamination=contamination),
+        "DIF": DIF(contamination=contamination, device="cuda"),
+    }
+    results = {}
+    for name, model in models.items():
+        model.fit(X_train)
+        results[name] = (balanced_accuracy_score(y_test, model.predict(X_test)),
+                         roc_auc_score(y_test, model.decision_function(X_test)))
+    return results
+
+
+all_results = Parallel(n_jobs=10)(delayed(run_split)(seed) for seed in range(10))
+
+print("\nEx 3 - mean over 10 splits")
+for name in ["IForest", "LODA", "DIF"]:
+    ba = np.mean([r[name][0] for r in all_results])
+    auc = np.mean([r[name][1] for r in all_results])
+    print(name, "- BA:", round(ba, 4), "ROC AUC:", round(auc, 4))
+
+# IForest is the best here (BA 0.97, AUC 0.997), DIF is ok on AUC (0.97) but its
+# BA is lower (0.79). LODA is almost random (AUC 0.56), shuttle probably has the
+# anomalies in combinations of features that the 1D histograms don't see.
 
 plt.show()
