@@ -1,6 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import keras
+import tensorflow as tf
 from scipy.io import loadmat
 from sklearn.metrics import balanced_accuracy_score
 from sklearn.model_selection import train_test_split
@@ -176,5 +177,62 @@ print("Test BA:", round(balanced_accuracy_score(y_test, test_scores > threshold)
 
 # The loss stops going down after about 30 epochs and train and validation are
 # the same, so no overfit. The BA (0.97) is almost the same as with PCA.
+
+
+# Ex 4
+keras.utils.set_random_seed(42)
+(x_train, _), (x_test, _) = keras.datasets.mnist.load_data()
+x_train = (x_train / 255.0).astype("float32")[..., np.newaxis]
+x_test = (x_test / 255.0).astype("float32")[..., np.newaxis]
+
+
+def add_noise(images):
+    noise = tf.random.normal(shape=images.shape)
+    return tf.clip_by_value(images + 0.35 * noise, 0.0, 1.0).numpy()
+
+
+x_train_noisy = add_noise(x_train)
+x_test_noisy = add_noise(x_test)
+
+
+class ConvAutoencoder(keras.Model):
+    def __init__(self):
+        super().__init__()
+        self.encoder = keras.Sequential([
+            keras.layers.Conv2D(8, (3, 3), activation="relu", strides=2, padding="same"),
+            keras.layers.Conv2D(4, (3, 3), activation="relu", strides=2, padding="same"),
+        ])
+        self.decoder = keras.Sequential([
+            keras.layers.Conv2DTranspose(4, (3, 3), activation="relu", strides=2, padding="same"),
+            keras.layers.Conv2DTranspose(8, (3, 3), activation="relu", strides=2, padding="same"),
+            keras.layers.Conv2D(1, (3, 3), activation="sigmoid", padding="same"),
+        ])
+
+    def call(self, x):
+        return self.decoder(self.encoder(x))
+
+
+conv_ae = ConvAutoencoder()
+conv_ae.compile(optimizer="adam", loss="mse")
+conv_ae.fit(x_train, x_train, epochs=10, batch_size=64,
+            validation_data=(x_test, x_test), verbose=0)
+
+
+def image_errors(model, images):
+    reconstructed = model.predict(images, batch_size=256, verbose=0)
+    return np.mean((images - reconstructed) ** 2, axis=(1, 2, 3))
+
+
+train_errors = image_errors(conv_ae, x_train)
+threshold = train_errors.mean() + train_errors.std()
+
+# original test images should be normal, the noisy ones should be anomalies
+test_pred = image_errors(conv_ae, x_test) > threshold
+noisy_pred = image_errors(conv_ae, x_test_noisy) > threshold
+print("\nEx 4 - Convolutional autoencoder")
+print("Threshold:", threshold)
+print("Accuracy on original test images:", round(np.mean(test_pred == 0), 4))
+print("Accuracy on noisy test images:", round(np.mean(noisy_pred == 1), 4))
+print("Accuracy on both:", round((np.sum(test_pred == 0) + np.sum(noisy_pred == 1)) / (2 * len(x_test)), 4))
 
 plt.show()
