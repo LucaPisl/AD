@@ -53,4 +53,9 @@ evaluate("OCSVM rbf", OCSVM(kernel="rbf", contamination=0.15))
 # 0.983). The data is one compact cluster with the outliers spread far away, so
 # it is easy for both.
 
+evaluate("DeepSVDD", DeepSVDD(n_features=3, contamination=0.15, verbose=0, random_state=42))
+
+# DeepSVDD is worse than OCSVM here (BA 0.75, AUC 0.91), with the default
+# parameters it labels some of the cluster edge as anomalies.
+
 plt.show()
