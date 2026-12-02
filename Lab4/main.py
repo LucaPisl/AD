@@ -3,7 +3,12 @@ import matplotlib.pyplot as plt
 from pyod.utils.data import generate_data
 from pyod.models.ocsvm import OCSVM
 from pyod.models.deep_svdd import DeepSVDD
+from scipy.io import loadmat
 from sklearn.metrics import balanced_accuracy_score, roc_auc_score
+from sklearn.model_selection import GridSearchCV, train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import OneClassSVM
 
 
 # Ex 1
@@ -57,5 +62,36 @@ evaluate("DeepSVDD", DeepSVDD(n_features=3, contamination=0.15, verbose=0, rando
 
 # DeepSVDD is worse than OCSVM here (BA 0.75, AUC 0.91), with the default
 # parameters it labels some of the cluster edge as anomalies.
+
+
+# Ex 2
+data = loadmat("cardio.mat")
+X = data["X"]
+y = data["y"].ravel()
+X_train, X_test, y_train, y_test = train_test_split(X, y, train_size=0.4, random_state=42)
+contamination = np.mean(y_train)
+
+# sklearn uses -1 for outliers and 1 for inliers, pyod uses 1 and 0
+y_train_sk = 1 - 2 * y_train
+y_test_sk = 1 - 2 * y_test
+
+pipeline = Pipeline([("scaler", StandardScaler()), ("svm", OneClassSVM())])
+param_grid = {
+    "svm__kernel": ["linear", "rbf", "poly", "sigmoid"],
+    "svm__gamma": ["scale", "auto", 0.001, 0.01, 0.1],
+    "svm__nu": [0.05, 0.1, contamination, 0.2, 0.3, 0.5],
+}
+grid = GridSearchCV(pipeline, param_grid, scoring="balanced_accuracy", cv=5, n_jobs=-1)
+grid.fit(X_train, y_train_sk)
+
+test_prediction = grid.best_estimator_.predict(X_test)
+print("\nEx 2")
+print("Train contamination:", round(contamination, 4))
+print("Best parameters:", grid.best_params_)
+print("Best CV BA:", round(grid.best_score_, 4))
+print("Test BA:", round(balanced_accuracy_score(y_test_sk, test_prediction), 4))
+
+# Best is rbf with a small gamma and nu = 0.2. The test BA (0.856) is a bit
+# lower than the CV one (0.879), so there is a little overfit on the grid.
 
 plt.show()
