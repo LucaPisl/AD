@@ -1,8 +1,10 @@
 import numpy as np
 import matplotlib.pyplot as plt
+import keras
 from scipy.io import loadmat
 from sklearn.metrics import balanced_accuracy_score
 from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import MinMaxScaler
 from pyod.models.pca import PCA
 from pyod.models.kpca import KPCA
 from pyod.utils.utility import standardizer
@@ -117,5 +119,62 @@ print("Test BA:", round(balanced_accuracy_score(y_test, kpca.predict(X_test)), 4
 
 # PCA is much better here (BA 0.97 on both sets) than KPCA with the default rbf
 # kernel (0.53 train, 0.80 test). I didn't tune gamma, so it could get better.
+
+
+# Ex 3
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.5, random_state=42)
+scaler = MinMaxScaler()
+X_train = scaler.fit_transform(X_train)
+X_test = scaler.transform(X_test)
+contamination = np.mean(y_train)
+
+
+class Autoencoder(keras.Model):
+    def __init__(self):
+        super().__init__()
+        self.encoder = keras.Sequential([
+            keras.layers.Dense(8, activation="relu"),
+            keras.layers.Dense(5, activation="relu"),
+            keras.layers.Dense(3, activation="relu"),
+        ])
+        self.decoder = keras.Sequential([
+            keras.layers.Dense(5, activation="relu"),
+            keras.layers.Dense(8, activation="relu"),
+            keras.layers.Dense(9, activation="sigmoid"),
+        ])
+
+    def call(self, x):
+        return self.decoder(self.encoder(x))
+
+
+autoencoder = Autoencoder()
+autoencoder.compile(optimizer="adam", loss="mse")
+history = autoencoder.fit(X_train, X_train, epochs=100, batch_size=1024,
+                          validation_data=(X_test, X_test), verbose=0)
+
+plt.figure()
+plt.plot(history.history["loss"], label="train loss")
+plt.plot(history.history["val_loss"], label="validation loss")
+plt.xlabel("epoch")
+plt.ylabel("mse")
+plt.legend()
+plt.title("Ex 3 - autoencoder loss")
+
+
+def reconstruction_error(data):
+    return np.mean((data - autoencoder.predict(data, verbose=0)) ** 2, axis=1)
+
+
+train_scores = reconstruction_error(X_train)
+test_scores = reconstruction_error(X_test)
+threshold = np.quantile(train_scores, 1 - contamination)
+
+print("\nEx 3 - Autoencoder")
+print("Threshold:", threshold)
+print("Train BA:", round(balanced_accuracy_score(y_train, train_scores > threshold), 4))
+print("Test BA:", round(balanced_accuracy_score(y_test, test_scores > threshold), 4))
+
+# The loss stops going down after about 30 epochs and train and validation are
+# the same, so no overfit. The BA (0.97) is almost the same as with PCA.
 
 plt.show()
