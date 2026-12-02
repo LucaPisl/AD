@@ -33,4 +33,26 @@ plt.ylabel("explained variance ratio")
 plt.legend()
 plt.title("Ex 1 - explained variance")
 
+# project the data in the new space
+X_pca = X_centered @ P
+contamination = 0.1
+
+
+def plot_labels(labels, title):
+    fig = plt.figure()
+    ax = fig.add_subplot(projection="3d")
+    normal = X[labels == 0]
+    outliers = X[labels == 1]
+    ax.scatter(normal[:, 0], normal[:, 1], normal[:, 2], s=8, color="blue")
+    ax.scatter(outliers[:, 0], outliers[:, 1], outliers[:, 2], s=15, color="red")
+    ax.set_title(title)
+
+
+# outliers from the deviation on one component (3rd and then 2nd)
+for k in [2, 1]:
+    deviation = np.abs(X_pca[:, k] - X_pca[:, k].mean())
+    threshold = np.quantile(deviation, 1 - contamination)
+    labels = (deviation > threshold).astype(int)
+    plot_labels(labels, "Ex 1 - outliers on component " + str(k + 1))
+
 plt.show()
