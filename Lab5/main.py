@@ -254,4 +254,22 @@ def plot_reconstructions(model, title, n=5):
 
 plot_reconstructions(conv_ae, "Ex 4 - convolutional autoencoder")
 
+# The reconstruction of the noisy images still has the noise, because the model
+# only saw clean images. This is why the error is bigger on them and all the
+# noisy images are above the threshold. Some clean images (12%) are also above it
+# because the threshold is just mean + std of the train errors.
+
+# Denoising autoencoder: the input is the noisy image, the target is the clean one
+keras.utils.set_random_seed(1)
+denoising_ae = ConvAutoencoder()
+denoising_ae.compile(optimizer="adam", loss="mse")
+history = denoising_ae.fit(x_train_noisy, x_train, epochs=10, batch_size=64,
+                           validation_data=(x_test_noisy, x_test), verbose=0)
+print("Denoising final loss:", round(history.history["loss"][-1], 4))
+plot_reconstructions(denoising_ae, "Ex 4 - denoising autoencoder")
+
+# Now the noisy images are reconstructed clean. With the first seed I tried the
+# network gave only black images (loss stuck), so I changed the seed. It looks like
+# a bad init of the relu layers, other seeds trained fine.
+
 plt.show()
