@@ -100,4 +100,22 @@ print("\nEx 2 - PCA")
 print("Train BA:", round(balanced_accuracy_score(y_train, model.labels_), 4))
 print("Test BA:", round(balanced_accuracy_score(y_test, model.predict(X_test)), 4))
 
+# KPCA on the full train set (19k points) is too slow, the EVD of the kernel
+# matrix grows with n^3, so I fit it on 5000 train points. n_jobs is left as
+# None, with n_jobs=-1 it was much slower because pyod calls the kernel once
+# for every sample.
+rng = np.random.RandomState(42)
+subset = rng.choice(len(X_train), 5000, replace=False)
+X_sub, y_sub = X_train[subset], y_train[subset]
+
+kpca = KPCA(contamination=np.mean(y_sub))
+kpca.fit(X_sub)
+
+print("\nEx 2 - KPCA (5000 train points)")
+print("Train BA:", round(balanced_accuracy_score(y_sub, kpca.labels_), 4))
+print("Test BA:", round(balanced_accuracy_score(y_test, kpca.predict(X_test)), 4))
+
+# PCA is much better here (BA 0.97 on both sets) than KPCA with the default rbf
+# kernel (0.53 train, 0.80 test). I didn't tune gamma, so it could get better.
+
 plt.show()
