@@ -235,4 +235,23 @@ print("Accuracy on original test images:", round(np.mean(test_pred == 0), 4))
 print("Accuracy on noisy test images:", round(np.mean(noisy_pred == 1), 4))
 print("Accuracy on both:", round((np.sum(test_pred == 0) + np.sum(noisy_pred == 1)) / (2 * len(x_test)), 4))
 
+
+def plot_reconstructions(model, title, n=5):
+    rows = [
+        ("original", x_test[:n]),
+        ("noisy", x_test_noisy[:n]),
+        ("reconstructed original", model.predict(x_test[:n], verbose=0)),
+        ("reconstructed noisy", model.predict(x_test_noisy[:n], verbose=0)),
+    ]
+    fig, axes = plt.subplots(4, n, figsize=(2 * n, 8))
+    for r, (name, images) in enumerate(rows):
+        for c in range(n):
+            axes[r, c].imshow(images[c].squeeze(), cmap="gray", vmin=0, vmax=1)
+            axes[r, c].axis("off")
+        axes[r, 0].set_title(name, loc="left", fontsize=9)
+    fig.suptitle(title)
+
+
+plot_reconstructions(conv_ae, "Ex 4 - convolutional autoencoder")
+
 plt.show()
