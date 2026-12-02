@@ -55,4 +55,16 @@ for k in [2, 1]:
     labels = (deviation > threshold).astype(int)
     plot_labels(labels, "Ex 1 - outliers on component " + str(k + 1))
 
+# distance from the center on all components, divided by the std of each one
+# (the std is the square root of the eigenvalue)
+X_normalized = X_pca / np.sqrt(eigenvalues)
+distance = np.sum(X_normalized ** 2, axis=1)
+threshold = np.quantile(distance, 1 - contamination)
+plot_labels((distance > threshold).astype(int), "Ex 1 - normalized distance on all components")
+
+# On the 3rd component the outliers are the points far from the plane of the
+# data, on the 2nd they are far on the other direction. With the normalized
+# distance we get the points that are far in general, and because of the
+# division the small components count as much as the big ones.
+
 plt.show()
