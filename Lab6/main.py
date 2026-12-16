@@ -8,6 +8,12 @@ from multiprocessing import Pool
 from sklearn.linear_model import LinearRegression
 from sklearn.preprocessing import StandardScaler
 from pyod.models.lof import LOF
+from scipy.io import loadmat
+import torch
+import torch.nn as nn
+from torch_geometric.nn import GCNConv
+from torch_geometric.utils.convert import from_scipy_sparse_matrix
+from sklearn.metrics import roc_auc_score
 
 
 # Ex 1
@@ -61,6 +67,52 @@ def powerlaw_score(x, y):
     reg = LinearRegression().fit(np.log(x).reshape(-1, 1), np.log(y))
     pred = np.exp(reg.predict(np.log(x).reshape(-1, 1)))
     return (np.maximum(y, pred) / np.minimum(y, pred)) * np.log(np.abs(y - pred) + 1)
+
+
+class Encoder(nn.Module):
+    def __init__(self, in_dim):
+        super().__init__()
+        self.conv1 = GCNConv(in_dim, 128)
+        self.conv2 = GCNConv(128, 64)
+
+    def forward(self, x, edge_index):
+        x = torch.relu(self.conv1(x, edge_index))
+        return torch.relu(self.conv2(x, edge_index))
+
+
+class AttrDecoder(nn.Module):
+    def __init__(self, out_dim):
+        super().__init__()
+        self.conv1 = GCNConv(64, 128)
+        self.conv2 = GCNConv(128, out_dim)
+
+    def forward(self, z, edge_index):
+        z = torch.relu(self.conv1(z, edge_index))
+        return self.conv2(z, edge_index)
+
+
+class StructDecoder(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.conv = GCNConv(64, 64)
+
+    def forward(self, z, edge_index):
+        z = torch.relu(self.conv(z, edge_index))
+        return z @ z.T
+
+
+class GraphAutoencoder(nn.Module):
+    def __init__(self, in_dim):
+        super().__init__()
+        self.encoder = Encoder(in_dim)
+        self.attr_decoder = AttrDecoder(in_dim)
+        self.struct_decoder = StructDecoder()
+
+    def forward(self, x, edge_index):
+        z = self.encoder(x, edge_index)
+        x_hat = self.attr_decoder(z, edge_index)
+        a_hat = self.struct_decoder(z, edge_index)
+        return x_hat, a_hat
 
 
 if __name__ == "__main__":
@@ -166,3 +218,56 @@ if __name__ == "__main__":
     plt.savefig("04_ex_2_heavy_vicinity.png", dpi=150, bbox_inches="tight")
     plt.close()
     print("Ex 2 heavy nodes:", list(top), "chosen:", list(chosen))
+
+    # Ex 3 - graph autoencoder on ACM
+    torch.set_num_threads(24)
+    data = loadmat("ACM.mat")
+    x_sp = data["Attributes"].tocsr()
+    adj_sp = data["Network"].tocsr()
+    x = torch.tensor(x_sp.toarray(), dtype=torch.float32)
+    adj = torch.tensor(adj_sp.toarray(), dtype=torch.float32)
+    y = torch.tensor(data["Label"].ravel(), dtype=torch.long)
+    edge_index = from_scipy_sparse_matrix(adj_sp)[0]
+
+    # GPU is mostly used by something else, so only use it if there is room
+    free_gpu = torch.cuda.mem_get_info()[0] if torch.cuda.is_available() else 0
+    device = torch.device("cuda" if free_gpu > 6 * 2**30 else "cpu")
+    print("Ex 3 device:", device)
+    x = x.to(device)
+    adj = adj.to(device)
+    edge_index = edge_index.to(device)
+
+    model = GraphAutoencoder(x.shape[1]).to(device)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.004)
+    alpha = 0.8
+    losses = []
+    aucs = []
+    y_np = y.numpy()
+
+    for epoch in range(50):
+        optimizer.zero_grad()
+        x_hat, a_hat = model(x, edge_index)
+        loss = alpha * torch.sum((x - x_hat) ** 2) + (1 - alpha) * torch.sum((adj - a_hat) ** 2)
+        loss.backward()
+        optimizer.step()
+        losses.append(loss.item())
+
+        if (epoch + 1) % 5 == 0:
+            with torch.no_grad():
+                attr_err = torch.sum((x - x_hat) ** 2, dim=1)
+                struct_err = torch.sum((adj - a_hat) ** 2, dim=1)
+                scores = alpha * attr_err + (1 - alpha) * struct_err
+                auc = roc_auc_score(y_np, scores.cpu().numpy())
+            aucs.append(auc)
+            print("Epoch", epoch + 1, "loss:", round(loss.item(), 1), "AUC:", round(auc, 4))
+
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4))
+    axes[0].plot(losses)
+    axes[0].set_title("Ex 3 - training loss")
+    axes[0].set_xlabel("epoch")
+    axes[1].plot(range(5, 51, 5), aucs, marker="o")
+    axes[1].set_title("Ex 3 - ROC AUC")
+    axes[1].set_xlabel("epoch")
+    plt.tight_layout()
+    plt.savefig("05_ex_3_gae.png", dpi=150)
+    plt.close()
