@@ -30,6 +30,9 @@ dist/
 # Datasets
 *.mat
 
+# Lab PDFs
+*.pdf
+
 # local
 
 .local/
