@@ -42,6 +42,27 @@ def ego_features(node):
     return node, n, e, w, lam
 
 
+def graph_features(graph, weight_attr="weight"):
+    feats = {}
+    for node in graph.nodes():
+        ego = nx.ego_graph(graph, node, radius=1)
+        n = ego.number_of_nodes() - 1
+        e = ego.number_of_edges()
+        w = ego.size(weight=weight_attr)
+        A = nx.to_numpy_array(ego, weight=weight_attr)
+        lam = np.linalg.eigvalsh(A).max()
+        feats[node] = (n, e, w, lam)
+    return feats
+
+
+def powerlaw_score(x, y):
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    reg = LinearRegression().fit(np.log(x).reshape(-1, 1), np.log(y))
+    pred = np.exp(reg.predict(np.log(x).reshape(-1, 1)))
+    return (np.maximum(y, pred) / np.minimum(y, pred)) * np.log(np.abs(y - pred) + 1)
+
+
 if __name__ == "__main__":
     nodes = list(G.nodes())
     with Pool(24) as pool:
@@ -90,3 +111,58 @@ if __name__ == "__main__":
     plt.savefig("02_ex_1_oddball_lof.png", dpi=150, bbox_inches="tight")
     plt.close()
     print("Ex 1 + LOF top 10:", [n for n in np.array(nodes)[order[:10]]])
+
+    # Ex 2 - cliques
+    rng = np.random.default_rng(0)
+    g_reg = nx.random_regular_graph(3, 100, seed=0)
+    g_cliques = nx.connected_caveman_graph(10, 20)
+    merged = nx.union(g_reg, g_cliques, rename=("G", "H"))
+    m_nodes = list(merged.nodes())
+    for _ in range(20):
+        u, v = rng.choice(m_nodes, 2, replace=False)
+        merged.add_edge(u, v)
+    while not nx.is_connected(merged):
+        comps = list(nx.connected_components(merged))
+        merged.add_edge(rng.choice(list(comps[0])), rng.choice(list(comps[1])))
+
+    feats = graph_features(merged)
+    n_vals = np.array([feats[n][0] for n in merged.nodes()])
+    e_vals = np.array([feats[n][1] for n in merged.nodes()])
+    score = powerlaw_score(n_vals, e_vals)
+    top = set(np.array(list(merged.nodes()))[np.argsort(score)[::-1][:10]])
+
+    plt.figure(figsize=(10, 8))
+    pos = nx.spring_layout(merged, seed=1)
+    colors = ["red" if n in top else "skyblue" for n in merged.nodes()]
+    nx.draw(merged, pos=pos, node_color=colors, node_size=20, edge_color="gray", width=0.4)
+    plt.title("Ex 2 - cliques detected with OddBall")
+    plt.savefig("03_ex_2_cliques.png", dpi=150, bbox_inches="tight")
+    plt.close()
+    print("Ex 2 clique nodes:", list(top))
+
+    # Ex 2 - heavy vicinity
+    g1 = nx.random_regular_graph(3, 100, seed=1)
+    g2 = nx.random_regular_graph(5, 100, seed=2)
+    heavy = nx.union(g1, g2, rename=("A", "B"))
+    for u, v in heavy.edges():
+        heavy[u][v]["weight"] = 1
+    chosen = rng.choice(list(heavy.nodes()), 2, replace=False)
+    for node in chosen:
+        ego = nx.ego_graph(heavy, node, radius=1)
+        for u, v in ego.edges():
+            heavy[u][v]["weight"] += 10
+
+    feats = graph_features(heavy)
+    e_vals = np.array([feats[n][1] for n in heavy.nodes()])
+    w_vals = np.array([feats[n][2] for n in heavy.nodes()])
+    score = powerlaw_score(e_vals, w_vals)
+    top = set(np.array(list(heavy.nodes()))[np.argsort(score)[::-1][:4]])
+
+    plt.figure(figsize=(10, 8))
+    pos = nx.spring_layout(heavy, seed=1)
+    colors = ["red" if n in top else "skyblue" for n in heavy.nodes()]
+    nx.draw(heavy, pos=pos, node_color=colors, node_size=20, edge_color="gray", width=0.4)
+    plt.title("Ex 2 - heavy vicinity detected with OddBall")
+    plt.savefig("04_ex_2_heavy_vicinity.png", dpi=150, bbox_inches="tight")
+    plt.close()
+    print("Ex 2 heavy nodes:", list(top), "chosen:", list(chosen))
