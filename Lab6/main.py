@@ -225,39 +225,52 @@ if __name__ == "__main__":
     x_sp = data["Attributes"].tocsr()
     adj_sp = data["Network"].tocsr()
     x = torch.tensor(x_sp.toarray(), dtype=torch.float32)
-    adj = torch.tensor(adj_sp.toarray(), dtype=torch.float32)
-    y = torch.tensor(data["Label"].ravel(), dtype=torch.long)
-    edge_index = from_scipy_sparse_matrix(adj_sp)[0]
+    y = data["Label"].ravel()
+    edge_index, edge_weight = from_scipy_sparse_matrix(adj_sp)
 
     # GPU is mostly used by something else, so only use it if there is room
     free_gpu = torch.cuda.mem_get_info()[0] if torch.cuda.is_available() else 0
-    device = torch.device("cuda" if free_gpu > 6 * 2**30 else "cpu")
+    device = torch.device("cuda" if free_gpu > 8 * 2**30 else "cpu")
     print("Ex 3 device:", device)
     x = x.to(device)
-    adj = adj.to(device)
     edge_index = edge_index.to(device)
+    edge_weight = edge_weight.to(device)
 
     model = GraphAutoencoder(x.shape[1]).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=0.004)
     alpha = 0.8
+    epochs = 10
     losses = []
     aucs = []
-    y_np = y.numpy()
+    normA2 = float(adj_sp.multiply(adj_sp).sum())
+    rowA2 = np.asarray(adj_sp.multiply(adj_sp).sum(axis=1)).ravel()
 
-    for epoch in range(50):
+    for epoch in range(epochs):
         optimizer.zero_grad()
-        x_hat, a_hat = model(x, edge_index)
-        loss = alpha * torch.sum((x - x_hat) ** 2) + (1 - alpha) * torch.sum((adj - a_hat) ** 2)
+        z = model.encoder(x, edge_index)
+        x_hat = model.attr_decoder(z, edge_index)
+        z_struct = torch.relu(model.struct_decoder.conv(z, edge_index))
+
+        # compute ||A - Z Z^T||^2 without building the huge dense matrix
+        attr_loss = torch.sum((x - x_hat) ** 2)
+        gram = z_struct.T @ z_struct
+        trace_term = torch.sum((z_struct[edge_index[0]] * z_struct[edge_index[1]]).sum(dim=1) * edge_weight)
+        struct_loss = normA2 + torch.sum(gram * gram) - 2 * trace_term
+        loss = alpha * attr_loss + (1 - alpha) * struct_loss
         loss.backward()
         optimizer.step()
         losses.append(loss.item())
 
         if (epoch + 1) % 5 == 0:
             with torch.no_grad():
-                attr_err = torch.sum((x - x_hat) ** 2, dim=1)
-                struct_err = torch.sum((adj - a_hat) ** 2, dim=1)
+                attr_err = torch.sum((x - x_hat) ** 2, dim=1).cpu().numpy()
+                z_np = z_struct.cpu().numpy()
+                gram_np = z_np.T @ z_np
+                az = adj_sp.dot(z_np)
+                struct_err = (rowA2 + np.sum((z_np @ gram_np) * z_np, axis=1)
+                              - 2 * np.sum(az * z_np, axis=1))
                 scores = alpha * attr_err + (1 - alpha) * struct_err
-                auc = roc_auc_score(y_np, scores.cpu().numpy())
+                auc = roc_auc_score(y, scores)
             aucs.append(auc)
             print("Epoch", epoch + 1, "loss:", round(loss.item(), 1), "AUC:", round(auc, 4))
 
@@ -265,7 +278,7 @@ if __name__ == "__main__":
     axes[0].plot(losses)
     axes[0].set_title("Ex 3 - training loss")
     axes[0].set_xlabel("epoch")
-    axes[1].plot(range(5, 51, 5), aucs, marker="o")
+    axes[1].plot(range(5, epochs + 1, 5), aucs, marker="o")
     axes[1].set_title("Ex 3 - ROC AUC")
     axes[1].set_xlabel("epoch")
     plt.tight_layout()
