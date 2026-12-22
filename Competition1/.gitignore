@@ -1,0 +1,9 @@
+# Keep private Kaggle data and generated submissions out of git
+data/
+submissions/
+*.csv
+*.zip
+*.parquet
+__pycache__/
+cache/
+*.npz
